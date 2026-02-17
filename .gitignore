@@ -1,0 +1,5 @@
+bin/
+obj/
+*.json
+.vs/
+.vscode/

@@ -38,9 +38,9 @@ namespace TaskbarNetMonitor
         [DllImport("user32.dll")]
         static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
         [DllImport("user32.dll", SetLastError = true)]
-        static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+        static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
         [DllImport("user32.dll", SetLastError = true)]
-        static extern IntPtr FindWindowEx(IntPtr parentHandle, IntPtr childAfter, string className, string windowTitle);
+        static extern IntPtr FindWindowEx(IntPtr parentHandle, IntPtr childAfter, string? className, string? windowTitle);
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
@@ -63,7 +63,7 @@ namespace TaskbarNetMonitor
         private DispatcherTimer _timer;
         private string configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.json");
         private AppConfig _config = new();
-        private Forms.NotifyIcon _notifyIcon = null!;
+        private Forms.NotifyIcon? _notifyIcon;
 
         public MainWindow()
         {
@@ -102,9 +102,9 @@ namespace TaskbarNetMonitor
         // 自动对齐托盘逻辑
         private void AlignToTray()
         {
-            IntPtr hTaskbar = FindWindow("Shell_TrayWnd", null!);
+            IntPtr hTaskbar = FindWindow("Shell_TrayWnd", null);
             if (hTaskbar == IntPtr.Zero) return;
-            IntPtr hTray = FindWindowEx(hTaskbar, IntPtr.Zero, "TrayNotifyWnd", null!);
+            IntPtr hTray = FindWindowEx(hTaskbar, IntPtr.Zero, "TrayNotifyWnd", null);
             if (hTray == IntPtr.Zero) return;
 
             if (GetWindowRect(hTray, out RECT trayRect))
@@ -160,15 +160,22 @@ namespace TaskbarNetMonitor
         {
             if (_notifyIcon?.ContextMenuStrip?.Items.Count >= 4)
             {
-                (_notifyIcon.ContextMenuStrip.Items[0] as Forms.ToolStripMenuItem)!.Checked = _config.AutoTrayAlign;
-                (_notifyIcon.ContextMenuStrip.Items[1] as Forms.ToolStripMenuItem)!.Checked = _config.IsLocked;
-                (_notifyIcon.ContextMenuStrip.Items[3] as Forms.ToolStripMenuItem)!.Checked = _config.AutoStart;
+                if (_notifyIcon.ContextMenuStrip.Items[0] is Forms.ToolStripMenuItem item0)
+                    item0.Checked = _config.AutoTrayAlign;
+                if (_notifyIcon.ContextMenuStrip.Items[1] is Forms.ToolStripMenuItem item1)
+                    item1.Checked = _config.IsLocked;
+                if (_notifyIcon.ContextMenuStrip.Items[3] is Forms.ToolStripMenuItem item3)
+                    item3.Checked = _config.AutoStart;
             }
         }
 
         private void Exit_Click(object sender, RoutedEventArgs e)
         {
-            _notifyIcon.Visible = false; _notifyIcon.Dispose();
+            if (_notifyIcon != null) 
+            { 
+                _notifyIcon.Visible = false; 
+                _notifyIcon.Dispose();
+            }
             System.Windows.Application.Current.Shutdown(); 
         }
 
@@ -187,14 +194,17 @@ namespace TaskbarNetMonitor
                 _notifyIcon.Icon = Drawing.Icon.FromHandle(bitmap.GetHicon());
             }
             var contextMenu = new Forms.ContextMenuStrip();
-            var itemAutoAlign = new Forms.ToolStripMenuItem("跟随托盘") { Checked = _config.AutoTrayAlign };
+            var itemAutoAlign = new Forms.ToolStripMenuItem("Follow Tray") { Checked = _config.AutoTrayAlign };
             itemAutoAlign.Click += (s, e) => { _config.AutoTrayAlign = !itemAutoAlign.Checked; menuAutoAlign.IsChecked = _config.AutoTrayAlign; SyncTrayMenu(); };
-            var itemLock = new Forms.ToolStripMenuItem("锁定位置") { Checked = _config.IsLocked };
+            var itemLock = new Forms.ToolStripMenuItem("Lock Position") { Checked = _config.IsLocked };
             itemLock.Click += (s, e) => { _config.IsLocked = !itemLock.Checked; menuLock.IsChecked = _config.IsLocked; SyncTrayMenu(); };
-            var itemAutoStart = new Forms.ToolStripMenuItem("开机自启动") { Checked = _config.AutoStart };
+            var itemAutoStart = new Forms.ToolStripMenuItem("Run at Startup") { Checked = _config.AutoStart };
             itemAutoStart.Click += (s, e) => { _config.AutoStart = !itemAutoStart.Checked; menuAutoStart.IsChecked = _config.AutoStart; SetAutoStart(_config.AutoStart); SyncTrayMenu(); };
-            var itemExit = new Forms.ToolStripMenuItem("退出程序");
-            itemExit.Click += (s, e) => { Exit_Click(null!, null!); };
+            var itemExit = new Forms.ToolStripMenuItem("Exit");
+            itemExit.Click += (s, e) => { 
+                if (_notifyIcon != null) { _notifyIcon.Visible = false; _notifyIcon.Dispose(); }
+                System.Windows.Application.Current.Shutdown();
+            };
 
             contextMenu.Items.Add(itemAutoAlign);
             contextMenu.Items.Add(itemLock);
@@ -204,16 +214,28 @@ namespace TaskbarNetMonitor
             _notifyIcon.ContextMenuStrip = contextMenu;
         }
 
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         private void SetAutoStart(bool enable)
         {
-            string? exePath = Environment.ProcessPath;
-            using var rk = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
-            if (rk != null && exePath != null) {
-                if (enable) rk.SetValue("TaskbarNetMonitor", exePath);
-                else if (rk.GetValue("TaskbarNetMonitor") != null) rk.DeleteValue("TaskbarNetMonitor");
+            try 
+            {
+                string? exePath = Environment.ProcessPath;
+                using var rk = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
+                if (rk != null && exePath != null) 
+                {
+                    if (enable) 
+                        rk.SetValue("TaskbarNetMonitor", exePath);
+                    else if (rk.GetValue("TaskbarNetMonitor") != null) 
+                        rk.DeleteValue("TaskbarNetMonitor");
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"SetAutoStart error: {ex.Message}");
             }
         }
 
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         private void UpdateSystemStyle()
         {
             try {
@@ -282,10 +304,23 @@ namespace TaskbarNetMonitor
         private string FormatSize(long bytes) => bytes < 1048576 ? $"{(bytes / 1024.0):F1} K/s" : $"{(bytes / 1048576.0):F1} M/s";
         private void Grid_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) { if (!_config.IsLocked && !_config.AutoTrayAlign) this.DragMove(); }
         private void LoadConfig() { if (File.Exists(configPath)) { try { _config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(configPath)) ?? new(); } catch { } } }
-        private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e) { 
-            _config.Left = this.Left; _config.Top = this.Top; 
-            File.WriteAllText(configPath, JsonSerializer.Serialize(_config));
-            if (_notifyIcon != null) { _notifyIcon.Visible = false; _notifyIcon.Dispose(); }
+        private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e) 
+        { 
+            try
+            {
+                _config.Left = this.Left; 
+                _config.Top = this.Top; 
+                File.WriteAllText(configPath, JsonSerializer.Serialize(_config));
+                if (_notifyIcon != null) 
+                { 
+                    _notifyIcon.Visible = false; 
+                    _notifyIcon.Dispose(); 
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Window_Closing error: {ex.Message}");
+            }
         }
     }
 }
